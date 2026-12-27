@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#0f0f1e">
+<meta name="robots" content="noindex">
+<title>Spieltimer</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+  <div class="offline" id="offline" role="status" hidden>Keine Verbindung. Neuer Versuch läuft …</div>
+
+  <div class="screen" id="homeScreen" hidden>
+    <div class="setup-body">
+      <div class="welcome">
+        <h1>Willkommen beim Spieltimer!</h1>
+        <p>Schön, dass ihr da seid. Wählt aus, wie viele mitspielen, und erstellt euren Timer. Danach könnt ihr Namen eintragen und alle per QR-Code dazuholen.</p>
+      </div>
+      <div class="slider-container count-row">
+        <div class="slider-label"><span>Anzahl Spieler</span></div>
+        <div class="stepper">
+          <button type="button" id="countMinus" aria-label="Weniger Spieler">−</button>
+          <output id="countValue">2</output>
+          <button type="button" id="countPlus" aria-label="Mehr Spieler">+</button>
+        </div>
+      </div>
+      <p class="error" id="createError" role="alert" hidden></p>
+    </div>
+    <button type="button" class="btn-start" id="createBtn">Timer erstellen</button>
+  </div>
+
+  <div class="screen" id="missingScreen" hidden>
+    <div class="setup-body">
+      <div class="welcome">
+        <h1>Timer nicht gefunden</h1>
+        <p>Diesen Timer gibt es nicht oder nicht mehr. Timer werden gelöscht, wenn sie 24 Stunden nicht benutzt wurden.</p>
+      </div>
+    </div>
+    <a class="btn-reset btn-link" href="./">Neuen Timer erstellen</a>
+  </div>
+
+  <div class="screen" id="setupScreen" hidden>
+    <div class="setup-head"><div class="title">Spieltimer</div></div>
+    <div class="setup-body">
+      <div class="names" id="names"></div>
+      <div class="slider-container">
+        <div class="slider-label">
+          <span>Zugzeit</span>
+          <span class="slider-value" id="sliderValue">5:00 min</span>
+        </div>
+        <input type="range" id="durationSlider" min="10" max="600" step="10" value="300" aria-label="Zugzeit">
+        <p class="note" id="durationNote" hidden>Gilt ab dem nächsten Zug.</p>
+      </div>
+      <div class="slider-container qr-box">
+        <p>Scannt den Code, um diesen Timer auf weiteren Geräten zu öffnen.</p>
+        <div id="qr" role="img" aria-label="QR-Code mit dem Link zu diesem Timer"></div>
+        <div id="link"></div>
+      </div>
+      <button type="button" class="btn-reset btn-sound"></button>
+    </div>
+    <button type="button" class="btn-start" id="setupStartBtn">
+      <span id="setupStartLabel">Start</span>
+      <span class="sub" id="setupStartSub"></span>
+    </button>
+  </div>
+
+  <div class="screen" id="gameScreen" hidden>
+    <div class="middle">
+      <div class="title">Spieltimer</div>
+      <div class="player-name" id="playerName"></div>
+
+      <div class="timer-container">
+        <svg class="progress-ring" viewBox="0 0 200 200">
+          <defs>
+            <linearGradient id="gradient" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" style="stop-color:#a78bfa"/>
+              <stop offset="100%" style="stop-color:#60a5fa"/>
+            </linearGradient>
+          </defs>
+          <circle class="progress-ring-bg" cx="100" cy="100" r="92"/>
+          <circle class="progress-ring-fill" cx="100" cy="100" r="92"
+                  stroke-dasharray="578.05" stroke-dashoffset="0"/>
+        </svg>
+        <div class="timer-display" id="timerDisplay">
+          <div class="time-text" id="timeText">05:00</div>
+        </div>
+      </div>
+
+      <div class="controls">
+        <div class="controls-row">
+          <button type="button" class="btn-reset" id="resetBtn">Reset</button>
+          <button type="button" class="btn-reset btn-sound"></button>
+        </div>
+        <button type="button" class="btn-reset" id="panelBtn">Namen &amp; QR-Code</button>
+      </div>
+    </div>
+    <button type="button" class="btn-start" id="startBtn">
+      <span>Weiter</span>
+      <span class="sub" id="startSub"></span>
+    </button>
+  </div>
+
+  <script src="qrcode.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

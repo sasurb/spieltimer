@@ -1,0 +1,448 @@
+'use strict';
+
+const CIRCUMFERENCE = 2 * Math.PI * 92;
+const MIN_PLAYERS = 2;
+const MAX_PLAYERS = 10;
+const WARNING_SECONDS = 30;
+const COUNTDOWN_SECONDS = 10;
+const POLL_MS = 1000;
+const SOUND_KEY = 'spieltimer-ton';
+
+const $ = (id) => document.getElementById(id);
+const progressFill = document.querySelector('.progress-ring-fill');
+progressFill.style.strokeDasharray = CIRCUMFERENCE;
+
+const timerId = new URLSearchParams(location.search).get('t');
+
+let timer = null;         // zuletzt vom Server gemeldeter Stand
+let panelOpen = false;    // Namen und QR-Code während des Spiels aufgeklappt
+let clockSamples = [];    // Messungen der Abweichung zwischen Server- und Geräteuhr
+let clockOffset = 0;
+let failures = 0;
+let lastSecond = 0;       // zuletzt verarbeitete volle Restsekunde
+let intervalId = null;
+let pollId = null;
+let sliderBusy = false;
+let queue = Promise.resolve();
+let nextBusy = false;
+
+// ---------- Verbindung zum Server ----------
+
+async function request(body) {
+  const abort = new AbortController();
+  const timeout = setTimeout(() => abort.abort(), 8000);
+  const sent = Date.now();
+  try {
+    const response = body
+      ? await fetch('api.php', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+          signal: abort.signal,
+        })
+      : await fetch(`api.php?t=${encodeURIComponent(timerId)}`, { cache: 'no-store', signal: abort.signal });
+    const data = await response.json();
+    const received = Date.now();
+    if (!response.ok) {
+      const error = new Error(data.error);
+      error.status = response.status;
+      throw error;
+    }
+    updateClock(data.now, sent, received);
+    return data.timer;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+// Die Messung mit der kürzesten Laufzeit ist die genaueste
+function updateClock(serverNow, sent, received) {
+  clockSamples.push({ trip: received - sent, offset: serverNow - (sent + received) / 2 });
+  clockSamples = clockSamples.slice(-20);
+  clockOffset = clockSamples.reduce((a, b) => (b.trip < a.trip ? b : a)).offset;
+}
+
+const serverNow = () => Date.now() + clockOffset;
+
+// Änderungen nacheinander senden, damit ihre Reihenfolge erhalten bleibt
+function send(body) {
+  const result = queue.then(() => request({ t: timerId, ...body })).then(
+    (state) => { setFailures(0); apply(state); return true; },
+    (error) => { handleError(error, 2); return false; });
+  queue = result;
+  return result;
+}
+
+function handleError(error, weight) {
+  if (error.status === 404) {
+    showMissing();
+    return;
+  }
+  setFailures(failures + weight);
+}
+
+function setFailures(count) {
+  failures = count;
+  $('offline').hidden = failures < 2;
+}
+
+async function poll() {
+  clearTimeout(pollId);
+  pollId = null;
+  try {
+    const state = await request();
+    setFailures(0);
+    apply(state);
+  } catch (error) {
+    handleError(error, 1);
+    if (error.status === 404) return;
+  }
+  clearTimeout(pollId);
+  if (!document.hidden) pollId = setTimeout(poll, POLL_MS);
+}
+
+// ---------- Startseite ----------
+
+function initHome() {
+  let count = 2;
+  const change = (delta) => {
+    count = Math.min(MAX_PLAYERS, Math.max(MIN_PLAYERS, count + delta));
+    $('countValue').textContent = count;
+    $('countMinus').disabled = count <= MIN_PLAYERS;
+    $('countPlus').disabled = count >= MAX_PLAYERS;
+  };
+  $('countMinus').addEventListener('click', () => change(-1));
+  $('countPlus').addEventListener('click', () => change(1));
+  change(0);
+
+  $('createBtn').addEventListener('click', async () => {
+    $('createBtn').disabled = true;
+    $('createError').hidden = true;
+    try {
+      const created = await request({ action: 'create', count });
+      location.assign(`?t=${created.id}`);
+    } catch (error) {
+      $('createError').textContent = error.status
+        ? `${error.message}.`
+        : 'Der Timer konnte nicht erstellt werden. Bitte prüfe die Verbindung und versuche es noch einmal.';
+      $('createError').hidden = false;
+      $('createBtn').disabled = false;
+    }
+  });
+  // Nach „Zurück“ im Browser kann die Seite mit gesperrtem Knopf wiederkommen
+  window.addEventListener('pageshow', () => { $('createBtn').disabled = false; });
+  $('homeScreen').hidden = false;
+}
+
+function showMissing() {
+  clearTimeout(pollId);
+  stopTicking();
+  stopSpeech();
+  timer = null;
+  for (const id of ['setupScreen', 'gameScreen', 'offline']) $(id).hidden = true;
+  $('missingScreen').hidden = false;
+}
+
+// ---------- Timer-Seite ----------
+
+const playerName = (index) => timer.names[index] || `Spieler ${index + 1}`;
+
+function formatTime(seconds) {
+  return `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
+}
+
+function remainingMs() {
+  const duration = timer.duration * 1000;
+  return Math.min(duration, Math.max(0, timer.startedAt + duration - serverNow()));
+}
+
+function buildNames() {
+  timer.names.forEach((_, i) => {
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.maxLength = 20;
+    input.autocomplete = 'off';
+    input.placeholder = `Name Spieler ${i + 1}`;
+    input.setAttribute('aria-label', input.placeholder);
+    let delay = null;
+    const save = async () => {
+      clearTimeout(delay);
+      if (!input.dataset.dirty) return;
+      const value = input.value;
+      const ok = await send({ action: 'name', index: i, name: value });
+      if (ok && input.value === value) {
+        delete input.dataset.dirty;
+        render();
+      } else if (!ok && timer) {
+        delay = setTimeout(save, 2000);
+      }
+    };
+    input.addEventListener('input', () => {
+      input.dataset.dirty = '1';
+      clearTimeout(delay);
+      delay = setTimeout(save, 500);
+    });
+    input.addEventListener('blur', save);
+    input.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter') return;
+      const next = $('names').children[i + 1];
+      if (next) next.focus(); else input.blur();
+    });
+    $('names').appendChild(input);
+  });
+}
+
+function buildQrCode() {
+  const link = `${location.origin}${location.pathname}?t=${timerId}`;
+  const qr = qrcode(0, 'M');
+  qr.addData(link);
+  qr.make();
+  $('qr').innerHTML = qr.createSvgTag({ cellSize: 4, margin: 16, scalable: true });
+  $('link').textContent = link;
+}
+
+function apply(state) {
+  if (timer && state.rev < timer.rev) return; // verspätete Antwort
+  const previous = timer;
+  timer = state;
+  if (!previous) {
+    buildNames();
+    buildQrCode();
+  }
+  if (!previous || previous.turn !== timer.turn) turnChanged(!previous);
+  render();
+}
+
+function turnChanged(firstLoad) {
+  stopTicking();
+  stopSpeech();
+  panelOpen = false;
+  $('timerDisplay').classList.remove('finished');
+  if (timer.current < 0) {
+    releaseWakeLock();
+    return;
+  }
+  const ms = remainingMs();
+  if (ms === 0) {
+    showFinished();
+    return;
+  }
+  if (firstLoad) {
+    // Beim Öffnen mitten im Zug keine bereits verstrichenen Signale nachholen
+    lastSecond = Math.ceil(ms / 1000);
+  } else {
+    // +1, damit bei 10 Sekunden Zugzeit auch die erste Sekunde einen Ton erhält;
+    // bei genau 30 Sekunden Zugzeit entfällt das Warnsignal
+    lastSecond = timer.duration === WARNING_SECONDS ? timer.duration : timer.duration + 1;
+    if (timer.duration * 1000 - ms < 5000) announce(playerName(timer.current));
+    else lastSecond = Math.ceil(ms / 1000);
+  }
+  intervalId = setInterval(tick, 50);
+  tick();
+  requestWakeLock();
+}
+
+function render() {
+  if (!timer) return;
+  const idle = timer.current < 0;
+  const showSetup = idle || panelOpen;
+  $('setupScreen').hidden = !showSetup;
+  $('gameScreen').hidden = showSetup;
+
+  [...$('names').children].forEach((input, i) => {
+    if (input !== document.activeElement && !input.dataset.dirty) input.value = timer.names[i];
+  });
+  if (!sliderBusy) $('durationSlider').value = timer.seconds;
+  updateSliderLabel();
+  $('durationNote').hidden = idle;
+  $('setupStartLabel').textContent = idle ? 'Start' : 'Zurück zum Timer';
+  $('setupStartSub').textContent = idle ? `${playerName(0)} beginnt` : '';
+
+  if (!idle) {
+    $('playerName').textContent = playerName(timer.current);
+    $('startSub').textContent = `Nächster Zug: ${playerName((timer.current + 1) % timer.names.length)}`;
+  }
+  renderSound();
+}
+
+function updateSliderLabel() {
+  const seconds = Number($('durationSlider').value);
+  $('sliderValue').textContent = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')} min`;
+}
+
+function updateDisplay(ms) {
+  $('timeText').textContent = formatTime(Math.ceil(ms / 1000));
+  progressFill.style.strokeDashoffset = CIRCUMFERENCE * (1 - ms / (timer.duration * 1000));
+}
+
+function tick() {
+  const ms = remainingMs();
+  const second = Math.ceil(ms / 1000);
+  updateDisplay(ms);
+  if (second >= lastSecond) return;
+
+  if (second === 0) {
+    showFinished();
+    playFinish();
+    if (soundOn && navigator.vibrate) navigator.vibrate([200, 100, 200, 100, 200]);
+  } else if (second <= COUNTDOWN_SECONDS) {
+    playTone(880, 0, 0.12);
+  } else if (second <= WARNING_SECONDS && lastSecond > WARNING_SECONDS) {
+    playTone(660, 0, 0.25);
+    playTone(660, 0.35, 0.25);
+  }
+  lastSecond = second;
+}
+
+function stopTicking() {
+  clearInterval(intervalId);
+  intervalId = null;
+}
+
+function showFinished() {
+  stopTicking();
+  releaseWakeLock();
+  updateDisplay(0);
+  $('timerDisplay').classList.add('finished');
+}
+
+async function nextTurn() {
+  if (nextBusy || !timer) return;
+  nextBusy = true;
+  document.activeElement.blur(); // offene Namenseingabe vorher speichern
+  await send({ action: 'next', turn: timer.turn });
+  nextBusy = false;
+}
+
+// ---------- Ton, Sprache, Bildschirm ----------
+
+let soundOn = true;
+let audioCtx = null;
+let utterance = null;
+let wakeLock = null;
+try { soundOn = localStorage.getItem(SOUND_KEY) !== 'aus'; } catch (e) {}
+
+const audioReady = () => audioCtx !== null && audioCtx.state === 'running';
+
+// Browser geben Töne erst nach einem Tippen auf die Seite frei
+function unlockAudio() {
+  if (!soundOn || audioReady()) return;
+  try {
+    if (!audioCtx) {
+      audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      audioCtx.onstatechange = renderSound;
+      if (window.speechSynthesis) {
+        const silent = new SpeechSynthesisUtterance(' ');
+        silent.volume = 0;
+        speechSynthesis.speak(silent);
+      }
+    }
+    audioCtx.resume();
+  } catch (e) {}
+}
+
+function renderSound() {
+  const label = !soundOn ? 'Ton ist aus' : audioReady() ? 'Ton ist an' : 'Ton einschalten';
+  for (const button of document.querySelectorAll('.btn-sound')) button.textContent = label;
+}
+
+function toggleSound() {
+  if (soundOn && !audioReady()) {
+    unlockAudio();
+  } else {
+    soundOn = !soundOn;
+    try { localStorage.setItem(SOUND_KEY, soundOn ? 'an' : 'aus'); } catch (e) {}
+    if (soundOn) unlockAudio(); else stopSpeech();
+  }
+  renderSound();
+}
+
+function playTone(frequency, delay, duration) {
+  if (!soundOn || !audioReady()) return;
+  try {
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    osc.frequency.value = frequency;
+    osc.type = 'sine';
+    const t = audioCtx.currentTime + delay;
+    gain.gain.setValueAtTime(0, t);
+    gain.gain.linearRampToValueAtTime(0.3, t + 0.01);
+    gain.gain.linearRampToValueAtTime(0, t + duration);
+    osc.start(t);
+    osc.stop(t + duration);
+  } catch (e) {}
+}
+
+function playFinish() {
+  for (let i = 0; i < 3; i++) playTone(1175, i * 0.4, 0.3);
+}
+
+function stopSpeech() {
+  const synth = window.speechSynthesis;
+  if (synth && (synth.speaking || synth.pending)) synth.cancel();
+}
+
+function announce(name) {
+  if (!soundOn || !window.speechSynthesis) return;
+  try {
+    utterance = new SpeechSynthesisUtterance(`${name} ist an der Reihe`);
+    utterance.lang = 'de-DE';
+    const voice = speechSynthesis.getVoices().find((v) => v.lang.toLowerCase().startsWith('de'));
+    if (voice) utterance.voice = voice;
+    speechSynthesis.speak(utterance);
+  } catch (e) {}
+}
+
+// Bildschirm während eines Zuges eingeschaltet lassen (falls unterstützt)
+async function requestWakeLock() {
+  if (!navigator.wakeLock || wakeLock) return;
+  try {
+    const lock = await navigator.wakeLock.request('screen');
+    if (wakeLock || intervalId === null) { lock.release(); return; }
+    wakeLock = lock;
+    lock.addEventListener('release', () => { if (wakeLock === lock) wakeLock = null; });
+  } catch (e) {}
+}
+
+function releaseWakeLock() {
+  if (wakeLock) wakeLock.release();
+  wakeLock = null;
+}
+
+// ---------- Start ----------
+
+function initTimer() {
+  $('setupStartBtn').addEventListener('click', () => {
+    if (timer && timer.current >= 0) { panelOpen = false; render(); } else nextTurn();
+  });
+  $('startBtn').addEventListener('click', nextTurn);
+  $('resetBtn').addEventListener('click', () => send({ action: 'reset' }));
+  $('panelBtn').addEventListener('click', () => { panelOpen = true; render(); });
+  for (const button of document.querySelectorAll('.btn-sound')) button.addEventListener('click', toggleSound);
+  document.addEventListener('click', (event) => {
+    if (!event.target.closest('.btn-sound')) unlockAudio();
+  }, true);
+
+  const slider = $('durationSlider');
+  slider.addEventListener('input', () => { sliderBusy = true; updateSliderLabel(); });
+  slider.addEventListener('change', async () => {
+    const seconds = Number(slider.value);
+    await send({ action: 'seconds', seconds });
+    if (Number(slider.value) === seconds) sliderBusy = false;
+    render();
+  });
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) return;
+    clockSamples = []; // Geräteuhr kann im Ruhezustand abgewichen sein
+    poll();
+    if (intervalId !== null) requestWakeLock();
+  });
+
+  if (window.speechSynthesis) speechSynthesis.getVoices(); // Stimmen vorab laden
+  poll();
+}
+
+if (timerId === null) initHome(); else initTimer();
