@@ -5,8 +5,10 @@ const MIN_PLAYERS = 2;
 const MAX_PLAYERS = 10;
 const WARNING_SECONDS = 30;
 const COUNTDOWN_SECONDS = 10;
+const COUNTDOWN_TONES = [523, 587, 659, 698, 784, 880, 988, 1047, 1175, 1319]; // C-Dur aufwärts, 10 bis 1
 const POLL_MS = 1000;
 const SOUND_KEY = 'spieltimer-ton';
+const VOICE_KEY = 'spieltimer-stimme';
 
 const $ = (id) => document.getElementById(id);
 const progressFill = document.querySelector('.progress-ring-fill');
@@ -25,6 +27,7 @@ let pollId = null;
 let sliderBusy = false;
 let queue = Promise.resolve();
 let nextBusy = false;
+let ownTurn = -1;         // Zug, der auf diesem Gerät gestartet wurde: Nur dann gibt es hier Töne
 
 // ---------- Verbindung zum Server ----------
 
@@ -49,7 +52,7 @@ async function request(body) {
       throw error;
     }
     updateClock(data.now, sent, received);
-    return data.timer;
+    return data;
   } finally {
     clearTimeout(timeout);
   }
@@ -64,11 +67,17 @@ function updateClock(serverNow, sent, received) {
 
 const serverNow = () => Date.now() + clockOffset;
 
-// Änderungen nacheinander senden, damit ihre Reihenfolge erhalten bleibt
+// Änderungen nacheinander senden, damit ihre Reihenfolge erhalten bleibt.
+// Liefert die Antwort des Servers oder null, wenn die Anfrage gescheitert ist.
 function send(body) {
   const result = queue.then(() => request({ t: timerId, ...body })).then(
-    (state) => { setFailures(0); apply(state); return true; },
-    (error) => { handleError(error, 2); return false; });
+    (data) => {
+      setFailures(0);
+      if (body.action === 'next' && data.accepted) ownTurn = data.timer.turn;
+      apply(data.timer);
+      return data;
+    },
+    (error) => { handleError(error, 2); return null; });
   queue = result;
   return result;
 }
@@ -90,9 +99,9 @@ async function poll() {
   clearTimeout(pollId);
   pollId = null;
   try {
-    const state = await request();
+    const data = await request();
     setFailures(0);
-    apply(state);
+    apply(data.timer);
   } catch (error) {
     handleError(error, 1);
     if (error.status === 404) return;
@@ -119,8 +128,8 @@ function initHome() {
     $('createBtn').disabled = true;
     $('createError').hidden = true;
     try {
-      const created = await request({ action: 'create', count });
-      location.assign(`?t=${created.id}`);
+      const data = await request({ action: 'create', count });
+      location.assign(`?t=${data.timer.id}`);
     } catch (error) {
       $('createError').textContent = error.status
         ? `${error.message}.`
@@ -216,6 +225,7 @@ function apply(state) {
 function turnChanged(firstLoad) {
   stopTicking();
   stopSpeech();
+  stopFinish();
   panelOpen = false;
   $('timerDisplay').classList.remove('finished');
   if (timer.current < 0) {
@@ -227,15 +237,13 @@ function turnChanged(firstLoad) {
     showFinished();
     return;
   }
-  if (firstLoad) {
+  if (firstLoad || timer.duration * 1000 - ms >= 5000) {
     // Beim Öffnen mitten im Zug keine bereits verstrichenen Signale nachholen
     lastSecond = Math.ceil(ms / 1000);
   } else {
     // +1, damit bei 10 Sekunden Zugzeit auch die erste Sekunde einen Ton erhält;
     // bei genau 30 Sekunden Zugzeit entfällt das Warnsignal
     lastSecond = timer.duration === WARNING_SECONDS ? timer.duration : timer.duration + 1;
-    if (timer.duration * 1000 - ms < 5000) announce(playerName(timer.current));
-    else lastSecond = Math.ceil(ms / 1000);
   }
   intervalId = setInterval(tick, 50);
   tick();
@@ -280,13 +288,16 @@ function tick() {
   const second = Math.ceil(ms / 1000);
   updateDisplay(ms);
   if (second >= lastSecond) return;
+  const audible = timer.turn === ownTurn;
 
   if (second === 0) {
     showFinished();
-    playFinish();
-    if (soundOn && navigator.vibrate) navigator.vibrate([200, 100, 200, 100, 200]);
+    if (audible) playFinish();
+    if (audible && soundOn && navigator.vibrate) navigator.vibrate([200, 100, 200, 100, 200]);
+  } else if (!audible) {
+    // Töne kommen nur von dem Gerät, das den Zug gestartet hat
   } else if (second <= COUNTDOWN_SECONDS) {
-    playTone(880, 0, 0.12);
+    playTone(COUNTDOWN_TONES[COUNTDOWN_SECONDS - second], 0, 0.18);
   } else if (second <= WARNING_SECONDS && lastSecond > WARNING_SECONDS) {
     playTone(660, 0, 0.25);
     playTone(660, 0.35, 0.25);
@@ -310,7 +321,8 @@ async function nextTurn() {
   if (nextBusy || !timer) return;
   nextBusy = true;
   document.activeElement.blur(); // offene Namenseingabe vorher speichern
-  await send({ action: 'next', turn: timer.turn });
+  const data = await send({ action: 'next', turn: timer.turn });
+  if (data && data.accepted && timer.turn === ownTurn) announce(playerName(timer.current));
   nextBusy = false;
 }
 
@@ -318,8 +330,11 @@ async function nextTurn() {
 
 let soundOn = true;
 let audioCtx = null;
+let finishGain = null;   // Lautstärkeregler des Schlusstons, zum Abbrechen beim nächsten Zug
 let utterance = null;
 let wakeLock = null;
+let voiceChoice = null;   // auf diesem Gerät gewählte Stimme
+try { voiceChoice = localStorage.getItem(VOICE_KEY); } catch (e) {}
 try { soundOn = localStorage.getItem(SOUND_KEY) !== 'aus'; } catch (e) {}
 
 const audioReady = () => audioCtx !== null && audioCtx.state === 'running';
@@ -330,7 +345,6 @@ function unlockAudio() {
   try {
     if (!audioCtx) {
       audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-      audioCtx.onstatechange = renderSound;
       if (window.speechSynthesis) {
         const silent = new SpeechSynthesisUtterance(' ');
         silent.volume = 0;
@@ -342,17 +356,18 @@ function unlockAudio() {
 }
 
 function renderSound() {
-  const label = !soundOn ? 'Ton ist aus' : audioReady() ? 'Ton ist an' : 'Ton einschalten';
+  const label = soundOn ? 'Ton ist an' : 'Ton ist aus';
   for (const button of document.querySelectorAll('.btn-sound')) button.textContent = label;
 }
 
 function toggleSound() {
-  if (soundOn && !audioReady()) {
+  soundOn = !soundOn;
+  try { localStorage.setItem(SOUND_KEY, soundOn ? 'an' : 'aus'); } catch (e) {}
+  if (soundOn) {
     unlockAudio();
   } else {
-    soundOn = !soundOn;
-    try { localStorage.setItem(SOUND_KEY, soundOn ? 'an' : 'aus'); } catch (e) {}
-    if (soundOn) unlockAudio(); else stopSpeech();
+    stopFinish();
+    stopSpeech();
   }
   renderSound();
 }
@@ -375,8 +390,36 @@ function playTone(frequency, delay, duration) {
   } catch (e) {}
 }
 
+// Schlusston: dreimal ein lauter, fallender Zweiklang. Die Rechteckwelle klingt
+// deutlich schärfer als die Sinustöne des Countdowns.
 function playFinish() {
-  for (let i = 0; i < 3; i++) playTone(1175, i * 0.4, 0.3);
+  if (!soundOn || !audioReady()) return;
+  try {
+    finishGain = audioCtx.createGain();
+    finishGain.connect(audioCtx.destination);
+    for (let i = 0; i < 3; i++) {
+      for (const [frequency, delay, duration] of [[1568, 0, 0.22], [1047, 0.22, 0.4]]) {
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.connect(gain);
+        gain.connect(finishGain);
+        osc.type = 'square';
+        osc.frequency.value = frequency;
+        const t = audioCtx.currentTime + i * 0.75 + delay;
+        gain.gain.setValueAtTime(0, t);
+        gain.gain.linearRampToValueAtTime(0.7, t + 0.01);
+        gain.gain.setValueAtTime(0.7, t + duration - 0.05);
+        gain.gain.linearRampToValueAtTime(0, t + duration);
+        osc.start(t);
+        osc.stop(t + duration);
+      }
+    }
+  } catch (e) {}
+}
+
+function stopFinish() {
+  if (finishGain) finishGain.disconnect();
+  finishGain = null;
 }
 
 function stopSpeech() {
@@ -384,12 +427,39 @@ function stopSpeech() {
   if (synth && (synth.speaking || synth.pending)) synth.cancel();
 }
 
+const germanVoices = () => (window.speechSynthesis ? speechSynthesis.getVoices() : [])
+  .filter((voice) => voice.lang.toLowerCase().startsWith('de'));
+
+// Gewählte Stimme, sonst eine möglichst natürlich klingende
+function currentVoice() {
+  const voices = germanVoices();
+  return voices.find((voice) => voice.voiceURI === voiceChoice)
+    || voices.find((voice) => /natural|premium|enhanced|erweitert|google/i.test(voice.name))
+    || voices[0];
+}
+
+function renderVoices() {
+  const voices = germanVoices();
+  const selected = currentVoice();
+  $('voiceBox').hidden = voices.length === 0;
+  $('voiceSelect').replaceChildren(...voices.map((voice) =>
+    new Option(voice.name, voice.voiceURI, false, voice === selected)));
+}
+
 function announce(name) {
-  if (!soundOn || !window.speechSynthesis) return;
+  if (soundOn) speak(name);
+}
+
+function speak(name) {
+  if (!window.speechSynthesis) return;
   try {
-    utterance = new SpeechSynthesisUtterance(`${name} ist an der Reihe`);
+    stopSpeech();
+    utterance = new SpeechSynthesisUtterance(`${name} ist an der Reihe!`);
     utterance.lang = 'de-DE';
-    const voice = speechSynthesis.getVoices().find((v) => v.lang.toLowerCase().startsWith('de'));
+    // Etwas höher und schneller klingt fröhlicher
+    utterance.pitch = 1.3;
+    utterance.rate = 1.1;
+    const voice = currentVoice();
     if (voice) utterance.voice = voice;
     speechSynthesis.speak(utterance);
   } catch (e) {}
@@ -421,9 +491,7 @@ function initTimer() {
   $('resetBtn').addEventListener('click', () => send({ action: 'reset' }));
   $('panelBtn').addEventListener('click', () => { panelOpen = true; render(); });
   for (const button of document.querySelectorAll('.btn-sound')) button.addEventListener('click', toggleSound);
-  document.addEventListener('click', (event) => {
-    if (!event.target.closest('.btn-sound')) unlockAudio();
-  }, true);
+  document.addEventListener('click', unlockAudio, true);
 
   const slider = $('durationSlider');
   slider.addEventListener('input', () => { sliderBusy = true; updateSliderLabel(); });
@@ -441,7 +509,17 @@ function initTimer() {
     if (intervalId !== null) requestWakeLock();
   });
 
-  if (window.speechSynthesis) speechSynthesis.getVoices(); // Stimmen vorab laden
+  $('voiceSelect').addEventListener('change', () => {
+    voiceChoice = $('voiceSelect').value;
+    try { localStorage.setItem(VOICE_KEY, voiceChoice); } catch (e) {}
+    speak(timer ? playerName(0) : 'Spieler 1');
+  });
+  $('voiceTestBtn').addEventListener('click', () => speak(timer ? playerName(0) : 'Spieler 1'));
+  renderVoices();
+  // Viele Browser laden die Stimmen erst nach und nach
+  if (window.speechSynthesis && speechSynthesis.addEventListener) {
+    speechSynthesis.addEventListener('voiceschanged', renderVoices);
+  }
   poll();
 }
 
