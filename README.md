@@ -57,3 +57,11 @@ Sobald das Spiel läuft, tauschen eure Handys die Sekunden und Befehle direkt un
 Ihr benötigt eine aktive Internetverbindung, da das Internet als "Vermittler" dient:
 1. **Verbindungsaufbau:** Es hilft den Handys, sich im Netzwerk zu finden.
 2. **Automatischer Reconnect:** Wenn ein Handy durch den Standby-Modus die direkte Funkverbindung verliert, nutzt der Timer das Internet, um die Verbindung im Hintergrund blitzschnell und automatisch wiederherzustellen. Ohne diese Hilfe müsstet ihr nach jedem Standby den Raum neu betreten.
+
+---
+
+## Website-Version
+
+Der Ordner `website/` enthält eine eigenständige Version für [saschaurban.de/spieltimer](https://www.saschaurban.de/spieltimer/). Auf der Startseite wird ein Timer mit eigener Kennung erstellt, weitere Geräte öffnen ihn per QR-Code. Der gemeinsame Stand liegt auf dem Webspace (PHP 8, keine Datenbank). Timer werden nach 24 Stunden ohne Nutzung gelöscht.
+
+Änderungen an `website/` auf `main` werden automatisch per SFTP hochgeladen. Dafür braucht das Repository die Secrets `SFTP_HOST`, `SFTP_USER` und `SFTP_PASSWORT`.
