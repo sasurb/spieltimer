@@ -165,6 +165,7 @@ if (!is_array($input)) {
     fail(400, 'Ungültige Anfrage');
 }
 $id = $input['t'] ?? null;
+$accepted = true; // false: Der Druck auf „Weiter“ kam zu spät oder doppelt
 
 switch ($input['action'] ?? null) {
     case 'create':
@@ -173,11 +174,12 @@ switch ($input['action'] ?? null) {
 
     case 'next':
         $turn = $input['turn'] ?? null;
-        $timer = withTimer($id, function (array $timer) use ($turn): array {
+        $timer = withTimer($id, function (array $timer) use ($turn, &$accepted): array {
             $now = nowMs();
             // Tippen zwei Personen fast gleichzeitig, zählt nur der erste Druck
             $tooSoon = $timer['current'] >= 0 && $now - $timer['startedAt'] < DOUBLE_PRESS_MS;
             if ($turn !== $timer['turn'] || $tooSoon) {
+                $accepted = false;
                 return $timer;
             }
             $timer['current'] = ($timer['current'] + 1) % count($timer['names']);
@@ -219,4 +221,4 @@ switch ($input['action'] ?? null) {
         fail(400, 'Unbekannte Aktion');
 }
 
-respond(200, ['timer' => $timer]);
+respond(200, ['timer' => $timer, 'accepted' => $accepted]);
