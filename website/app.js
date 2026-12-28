@@ -234,6 +234,8 @@ function turnChanged(firstLoad) {
   $('timerDisplay').classList.remove('finished');
   if (timer.current < 0) {
     releaseWakeLock();
+    fullscreenDeclined = false;
+    leaveFullscreen();
     return;
   }
   const ms = remainingMs();
@@ -324,11 +326,48 @@ function showFinished() {
 
 async function nextTurn() {
   if (nextBusy || !timer) return;
+  if (!fullscreenDeclined) enterFullscreen(); // nur direkt beim Tippen erlaubt, also vor der Anfrage
   nextBusy = true;
   document.activeElement.blur(); // offene Namenseingabe vorher speichern
   const data = await send({ action: 'next', turn: timer.turn });
   if (data && data.accepted && timer.turn === ownTurn) announce(playerName(timer.current));
   nextBusy = false;
+}
+
+// ---------- Vollbild ----------
+
+// Safari auf dem iPhone bietet für Webseiten kein Vollbild an; dort fehlt der Knopf
+const fullscreenPossible = Boolean(document.fullscreenEnabled);
+let fullscreenDeclined = false; // in diesem Spiel von Hand beendet: nicht erneut einschalten
+let leavingFullscreen = false;
+
+function enterFullscreen() {
+  if (!fullscreenPossible || document.fullscreenElement) return;
+  document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(() => {});
+}
+
+function leaveFullscreen() {
+  if (!document.fullscreenElement) return;
+  leavingFullscreen = true;
+  document.exitFullscreen().catch(() => { leavingFullscreen = false; });
+}
+
+function initFullscreen() {
+  $('fullscreenBtn').hidden = !fullscreenPossible;
+  $('fullscreenBtn').addEventListener('click', () => {
+    if (document.fullscreenElement) {
+      document.exitFullscreen().catch(() => {});
+    } else {
+      fullscreenDeclined = false;
+      enterFullscreen();
+    }
+  });
+  document.addEventListener('fullscreenchange', () => {
+    const active = Boolean(document.fullscreenElement);
+    $('fullscreenBtn').textContent = active ? 'Vollbild aus' : 'Vollbild';
+    if (!active && !leavingFullscreen) fullscreenDeclined = true;
+    leavingFullscreen = false;
+  });
 }
 
 // ---------- Ton, Sprache, Bildschirm ----------
@@ -649,6 +688,7 @@ function releaseWakeLock() {
 // ---------- Start ----------
 
 function initTimer() {
+  initFullscreen();
   $('setupStartBtn').addEventListener('click', () => {
     if (timer && timer.current >= 0) { panelOpen = false; render(); } else nextTurn();
   });
