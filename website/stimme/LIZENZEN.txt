@@ -1,0 +1,45 @@
+Herunterladbare Stimmen des Spieltimers
+=======================================
+
+Alle Stimmen sind Piper-Modelle in der verkleinerten int8-Fassung aus dem Projekt
+sherpa-onnx: https://github.com/k2-fsa/sherpa-onnx/releases/tag/tts-models
+
+Thorsten (fröhlich)   de_DE-thorsten_emotional-medium
+  Datensatz: Thorsten Müller, https://github.com/thorstenMueller/Thorsten-Voice
+  Lizenz: CC0
+
+Kerstin               de_DE-kerstin-low
+  Datensatz: https://github.com/rhasspy/dataset-voice-kerstin
+  Lizenz: CC0
+
+Karlsson              de_DE-karlsson-low
+Ramona                de_DE-ramona-low
+  Datensatz: The M-AILABS Speech Dataset, https://github.com/imdatceleste/m-ailabs-dataset
+  Lizenz: Weitergabe und Nutzung mit und ohne Änderung erlaubt, auch kommerziell;
+  ohne Gewährleistung
+
+Miro                  de_DE-miro-high
+Dii                   de_DE-dii-high
+  Urheber: OpenVoiceOS
+  https://huggingface.co/OpenVoiceOS/pipertts_de-DE_miro
+  https://huggingface.co/OpenVoiceOS/pipertts_de-DE_dii
+  Lizenz: Creative Commons Namensnennung - Nicht kommerziell - Weitergabe unter
+  gleichen Bedingungen 4.0 International (CC BY-NC-SA 4.0)
+  https://creativecommons.org/licenses/by-nc-sa/4.0/
+  Änderung: auf int8 verkleinert und gepackt. Nur nicht kommerzielle Nutzung.
+
+
+Programmteile in diesem Ordner
+==============================
+
+phonemize.js, phonemize-wasm.bin, phonemize-data.bin
+  piper-phonemize (MIT) mit eSpeak NG (GPL-3.0-or-later), aus dem npm-Paket
+  piper-wasm 0.1.4. Die Sprachdaten sind auf Deutsch und Englisch gekürzt.
+  Quelltexte: https://github.com/rhasspy/piper-phonemize
+              https://github.com/espeak-ng/espeak-ng
+              https://www.npmjs.com/package/piper-wasm/v/0.1.4
+  GPL: https://www.gnu.org/licenses/gpl-3.0.html
+
+ort.js, ort-wasm.js, ort-wasm.bin
+  ONNX Runtime Web 1.31.1, Microsoft, MIT-Lizenz
+  https://github.com/microsoft/onnxruntime

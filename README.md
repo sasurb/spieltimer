@@ -65,3 +65,5 @@ Ihr benötigt eine aktive Internetverbindung, da das Internet als "Vermittler" d
 Der Ordner `website/` enthält eine eigenständige Version für [saschaurban.de/spieltimer](https://www.saschaurban.de/spieltimer/). Auf der Startseite wird ein Timer mit eigener Kennung erstellt, weitere Geräte öffnen ihn per QR-Code. Der gemeinsame Stand liegt auf dem Webspace (PHP 8, keine Datenbank). Timer werden nach 24 Stunden ohne Nutzung gelöscht.
 
 Änderungen an `website/` auf `main` werden automatisch per SFTP hochgeladen. Dafür braucht das Repository die Secrets `SFTP_HOST`, `SFTP_USER` und `SFTP_PASSWORT`.
+
+Für die Ansagen lassen sich sechs freie Stimmen herunterladen, die direkt im Browser sprechen. Die Stimmdateien liegen nicht im Repository, sondern werden beim Upload mit `scripts/stimmen-holen.sh` geholt. Herkunft und Lizenzen stehen in `website/stimme/LIZENZEN.txt`; Miro und Dii sind nur für nicht kommerzielle Nutzung freigegeben.

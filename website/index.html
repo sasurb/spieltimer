@@ -62,13 +62,22 @@
         <div id="link"></div>
       </div>
       <button type="button" class="btn-reset btn-sound"></button>
+      <p class="note sound-note">Töne und Ansagen kommen nur von dem Gerät, auf dem zuletzt „Start“ oder „Weiter“ gedrückt wurde.</p>
       <div class="slider-container" id="voiceBox" hidden>
         <div class="slider-label"><label for="voiceSelect">Stimme der Ansage auf diesem Gerät</label></div>
         <div class="voice-row">
           <select id="voiceSelect"></select>
           <button type="button" class="btn-reset" id="voiceTestBtn">Anhören</button>
         </div>
-        <p class="note">Töne und Ansagen kommen nur von dem Gerät, auf dem zuletzt „Start“ oder „Weiter“ gedrückt wurde.</p>
+        <p class="note" id="voiceInfo">Die Stimmen „Zum Herunterladen“ müssen vor der ersten Nutzung einmal geladen werden und bleiben dann auf diesem Gerät gespeichert.</p>
+        <p class="note voice-status" id="voiceStatus" role="status" hidden></p>
+        <button type="button" class="btn-reset btn-download" id="voiceDownloadBtn" hidden>Jetzt herunterladen</button>
+        <details class="note" id="voiceCredits">
+          <summary>Herkunft und Lizenzen der Stimmen</summary>
+          <p>Miro und Dii: <a href="https://huggingface.co/OpenVoiceOS" target="_blank" rel="noopener">OpenVoiceOS</a>, Lizenz <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/deed.de" target="_blank" rel="noopener">CC BY-NC-SA 4.0</a> (nicht kommerziell), Modelle verkleinert.</p>
+          <p>Thorsten: Thorsten Müller, <a href="https://www.thorsten-voice.de" target="_blank" rel="noopener">Thorsten-Voice</a> (CC0). Kerstin: Rhasspy (CC0). Karlsson und Ramona: M-AILABS Speech Dataset.</p>
+          <p>Technik: Piper, eSpeak NG und ONNX Runtime. <a href="stimme/LIZENZEN.txt" target="_blank">Alle Lizenzhinweise</a></p>
+        </details>
       </div>
     </div>
     <button type="button" class="btn-start" id="setupStartBtn">
@@ -114,6 +123,7 @@
   </div>
 
   <script src="qrcode.js"></script>
+  <script src="stimmen.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

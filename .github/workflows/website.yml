@@ -7,6 +7,7 @@ on:
     branches: [main]
     paths:
       - 'website/**'
+      - 'scripts/stimmen-holen.sh'
       - '.github/workflows/website.yml'
   workflow_dispatch:
 
@@ -40,8 +41,9 @@ jobs:
       - name: Dateien vorbereiten
         run: |
           php -l website/api.php
+          ./scripts/stimmen-holen.sh
           # Versionsangabe, damit Browser nach einem Update keine alten Dateien verwenden
-          sed -i -E "s/(style\.css|qrcode\.js|app\.js)\"/\1?v=${GITHUB_SHA::7}\"/" website/index.html
+          sed -i -E "s/(style\.css|qrcode\.js|stimmen\.js|app\.js)\"/\1?v=${GITHUB_SHA::7}\"/" website/index.html
           echo "$GITHUB_SHA" > website/version.txt
           echo spieltimer > website/.spieltimer-website
       - name: Hochladen
@@ -60,16 +62,23 @@ jobs:
             echo "::error::Der Zielordner $ZIEL enthält fremde Dateien. Es wurde nichts hochgeladen."
             exit 1
           fi
-          # daten/ enthält die laufenden Timer und bleibt unberührt
-          verbinden "
-            put website/.spieltimer-website -o $ZIEL/.spieltimer-website;
-            mirror --reverse --delete --exclude ^daten/ --verbose=1 website $ZIEL;"
+          # daten/ enthält die laufenden Timer und bleibt unberührt.
+          # Die großen Stimmen ändern sich nur mit ihrem Dateinamen: --ignore-time
+          # überträgt nur, was fehlt oder unvollständig ist.
+          verbinden "put website/.spieltimer-website -o $ZIEL/.spieltimer-website;"
+          verbinden "mirror --reverse --delete --ignore-time --verbose=1 website/stimmen $ZIEL/stimmen;"
+          verbinden "mirror --reverse --delete --transfer-all --exclude ^daten/ --exclude ^stimmen/ --verbose=1 website $ZIEL;"
       - name: Veröffentlichte Seite prüfen
         run: |
           set -euo pipefail
           for n in 1 2 3; do
             if [ "$(curl -fsS --max-time 20 "$URL/version.txt")" = "$GITHUB_SHA" ]; then
               curl -fsS --max-time 20 "$URL/" > /dev/null
+              for datei in website/stimmen/*.bin website/stimme/*; do
+                pfad=${datei#website/}
+                groesse=$(curl -fsSI --max-time 20 "$URL/$pfad" | tr -d '\r' | awk 'tolower($1) == "content-length:" { print $2 }')
+                echo "$pfad: ${groesse:-ohne Größenangabe}"
+              done
               # Legt einen Test-Timer an; er wird nach 24 Stunden gelöscht
               curl -sS --max-time 20 -d '{"action":"create","count":2}' "$URL/api.php" | tee antwort.json
               python3 -c 'import json; assert len(json.load(open("antwort.json"))["timer"]["names"]) == 2'
