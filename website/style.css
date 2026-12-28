@@ -401,3 +401,5 @@ input[type="range"]::-moz-range-thumb {
   font-family: inherit;
   font-size: 16px;
 }
+
+.sound-note { margin-top: 0; text-align: center; }

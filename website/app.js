@@ -441,7 +441,7 @@ function currentVoice() {
 function renderVoices() {
   const voices = germanVoices();
   const selected = currentVoice();
-  $('voiceBox').hidden = voices.length === 0;
+  $('voiceBox').hidden = voices.length < 2; // nur anzeigen, wenn es etwas auszuwählen gibt
   $('voiceSelect').replaceChildren(...voices.map((voice) =>
     new Option(voice.name, voice.voiceURI, false, voice === selected)));
 }
