@@ -9,6 +9,7 @@ const COUNTDOWN_TONES = [523, 587, 659, 698, 784, 880, 988, 1047, 1175, 1319]; /
 const POLL_MS = 1000;
 const SOUND_KEY = 'spieltimer-ton';
 const VOICE_KEY = 'spieltimer-stimme';
+const END_KEY = 'spieltimer-zugende';
 const PIPER_PREFIX = 'piper:'; // Kennzeichen der herunterladbaren Stimmen in der Auswahl
 const DEVICE_VOICE = 'geraet';
 const CLIP_WAIT_MS = 3000;     // so lange auf eine noch nicht berechnete Ansage warten
@@ -296,7 +297,7 @@ function tick() {
 
   if (second === 0) {
     showFinished();
-    if (audible) playFinish();
+    if (audible && soundOn) playFinish(playerName(timer.current));
     if (audible && soundOn && navigator.vibrate) navigator.vibrate([200, 100, 200, 100, 200]);
   } else if (!audible) {
     // Töne kommen nur von dem Gerät, das den Zug gestartet hat
@@ -338,12 +339,14 @@ let finishGain = null;   // Lautstärkeregler des Schlusstons, zum Abbrechen bei
 let utterance = null;
 let wakeLock = null;
 let voiceChoice = null;   // auf diesem Gerät gewählte Stimme
+let endChoice = END_TONES[0].id; // Ton oder Ansage am Zugende auf diesem Gerät
 let voiceState = {};      // Zustand der herunterladbaren Stimme: { step, bytes, progress }
 let speechToken = 0;      // steigt mit jeder neuen oder abgebrochenen Ansage
 let clipSource = null;
 const voicesLoaded = new Set();
 const downloading = new Set();
 try { voiceChoice = localStorage.getItem(VOICE_KEY); } catch (e) {}
+try { endChoice = localStorage.getItem(END_KEY) || endChoice; } catch (e) {}
 try { soundOn = localStorage.getItem(SOUND_KEY) !== 'aus'; } catch (e) {}
 
 const audioReady = () => audioCtx !== null && audioCtx.state === 'running';
@@ -367,6 +370,7 @@ function unlockAudio() {
 function renderSound() {
   const label = soundOn ? 'Ton ist an' : 'Ton ist aus';
   for (const button of document.querySelectorAll('.btn-sound')) button.textContent = label;
+  $('endTestBtn').disabled = !soundOn;
 }
 
 function toggleSound() {
@@ -399,30 +403,22 @@ function playTone(frequency, delay, duration) {
   } catch (e) {}
 }
 
-// Schlusston: dreimal ein lauter, fallender Zweiklang. Die Rechteckwelle klingt
-// deutlich schärfer als die Sinustöne des Countdowns.
-function playFinish() {
-  if (!soundOn || !audioReady()) return;
+const endSentence = () => END_SENTENCES.find((sentence) => sentence.id === endChoice);
+
+/** Signal am Zugende: gewählter Ton oder gewählte Ansage. */
+async function playFinish(player) {
+  stopFinish();
+  const chosen = endSentence();
+  // Ohne jede Stimme ertönt wenigstens der Zweiklang
+  if (!chosen || !await speakText(chosen.text(player))) playEndTone();
+}
+
+function playEndTone() {
+  if (!audioReady()) return;
   try {
     finishGain = audioCtx.createGain();
     finishGain.connect(audioCtx.destination);
-    for (let i = 0; i < 3; i++) {
-      for (const [frequency, delay, duration] of [[1568, 0, 0.22], [1047, 0.22, 0.4]]) {
-        const osc = audioCtx.createOscillator();
-        const gain = audioCtx.createGain();
-        osc.connect(gain);
-        gain.connect(finishGain);
-        osc.type = 'square';
-        osc.frequency.value = frequency;
-        const t = audioCtx.currentTime + i * 0.75 + delay;
-        gain.gain.setValueAtTime(0, t);
-        gain.gain.linearRampToValueAtTime(0.7, t + 0.01);
-        gain.gain.setValueAtTime(0.7, t + duration - 0.05);
-        gain.gain.linearRampToValueAtTime(0, t + duration);
-        osc.start(t);
-        osc.stop(t + duration);
-      }
-    }
+    scheduleTone(audioCtx, finishGain, END_TONES.find((tone) => tone.id === endChoice) || END_TONES[0]);
   } catch (e) {}
 }
 
@@ -569,21 +565,45 @@ async function downloadVoice() {
   await startVoice(id);
 }
 
+function initEndChoice() {
+  const group = (label, entries) => {
+    const element = document.createElement('optgroup');
+    element.label = label;
+    element.append(...entries.map(({ id, name }) => new Option(name, id, false, id === endChoice)));
+    return element;
+  };
+  $('endSelect').replaceChildren(group('Ton', END_TONES), group('Ansage', END_SENTENCES));
+  $('endSelect').addEventListener('change', () => {
+    endChoice = $('endSelect').value;
+    try { localStorage.setItem(END_KEY, endChoice); } catch (e) {}
+    stopSpeech();
+    stopFinish();
+    prepareAnnouncements();
+  });
+  $('endTestBtn').addEventListener('click', () => playFinish(timer ? playerName(0) : 'Spieler 1'));
+}
+
 function prepareAnnouncements() {
-  if (timer) piper.prepare(timer.names.map((_, i) => sentence(playerName(i))));
+  if (!timer) return;
+  const players = timer.names.map((_, i) => playerName(i));
+  const ending = endSentence();
+  piper.prepare([...new Set([...players.map(sentence), ...(ending ? players.map(ending.text) : [])])]);
 }
 
 function announce(name) {
-  if (soundOn) speak(name);
+  if (soundOn) speakText(sentence(name));
 }
 
-async function speak(name) {
+/** Spricht den Text. false: Es steht keine Stimme zur Verfügung. */
+async function speakText(text) {
   stopSpeech();
   const token = speechToken;
-  const text = sentence(name);
   const clip = piperId() && audioReady() ? await piper.clip(text, CLIP_WAIT_MS) : null;
-  if (token !== speechToken) return; // inzwischen gestoppt oder neue Ansage
-  if (clip) playClip(clip); else speakWithDevice(text);
+  if (token !== speechToken) return true; // inzwischen gestoppt oder neue Ansage
+  if (clip) playClip(clip);
+  else if (window.speechSynthesis) speakWithDevice(text);
+  else return false;
+  return true;
 }
 
 function playClip(clip) {
@@ -598,7 +618,6 @@ function playClip(clip) {
 }
 
 function speakWithDevice(text) {
-  if (!window.speechSynthesis) return;
   try {
     utterance = new SpeechSynthesisUtterance(text);
     utterance.lang = 'de-DE';
@@ -664,7 +683,8 @@ function initTimer() {
   $('voiceDownloadBtn').addEventListener('click', () => {
     if (voiceState.step === 'startError') useVoice(false); else downloadVoice();
   });
-  $('voiceTestBtn').addEventListener('click', () => speak(timer ? playerName(0) : 'Spieler 1'));
+  $('voiceTestBtn').addEventListener('click', () => speakText(sentence(timer ? playerName(0) : 'Spieler 1')));
+  initEndChoice();
   renderVoices();
   refreshLoadedVoices().catch(() => {});
   useVoice(true);

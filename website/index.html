@@ -79,6 +79,14 @@
           <p>Technik: Piper, eSpeak NG und ONNX Runtime. <a href="stimme/LIZENZEN.txt" target="_blank">Alle Lizenzhinweise</a></p>
         </details>
       </div>
+      <div class="slider-container">
+        <div class="slider-label"><label for="endSelect">Signal am Zugende auf diesem Gerät</label></div>
+        <div class="voice-row">
+          <select id="endSelect"></select>
+          <button type="button" class="btn-reset" id="endTestBtn">Anhören</button>
+        </div>
+        <p class="note">Ansagen spricht die oben gewählte Stimme.</p>
+      </div>
     </div>
     <button type="button" class="btn-start" id="setupStartBtn">
       <span id="setupStartLabel">Start</span>
@@ -124,6 +132,7 @@
 
   <script src="qrcode.js"></script>
   <script src="stimmen.js"></script>
+  <script src="schlusstoene.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

@@ -43,7 +43,7 @@ jobs:
           php -l website/api.php
           ./scripts/stimmen-holen.sh
           # Versionsangabe, damit Browser nach einem Update keine alten Dateien verwenden
-          sed -i -E "s/(style\.css|qrcode\.js|stimmen\.js|app\.js)\"/\1?v=${GITHUB_SHA::7}\"/" website/index.html
+          sed -i -E "s/(style\.css|qrcode\.js|stimmen\.js|schlusstoene\.js|app\.js)\"/\1?v=${GITHUB_SHA::7}\"/" website/index.html
           echo "$GITHUB_SHA" > website/version.txt
           echo spieltimer > website/.spieltimer-website
       - name: Hochladen
