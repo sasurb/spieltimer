@@ -403,3 +403,15 @@ input[type="range"]::-moz-range-thumb {
 }
 
 .sound-note { margin-top: 0; text-align: center; }
+
+.voice-status { color: #fff; }
+
+.btn-download { width: 100%; margin-top: 10px; background: #5b4bb5; }
+
+.btn-reset:disabled { opacity: 0.4; }
+
+details.note summary { cursor: pointer; }
+
+details.note p { margin-top: 6px; line-height: 1.4; }
+
+details.note a { color: #c4b5fd; }

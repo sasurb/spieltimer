@@ -9,6 +9,9 @@ const COUNTDOWN_TONES = [523, 587, 659, 698, 784, 880, 988, 1047, 1175, 1319]; /
 const POLL_MS = 1000;
 const SOUND_KEY = 'spieltimer-ton';
 const VOICE_KEY = 'spieltimer-stimme';
+const PIPER_PREFIX = 'piper:'; // Kennzeichen der herunterladbaren Stimmen in der Auswahl
+const DEVICE_VOICE = 'geraet';
+const CLIP_WAIT_MS = 3000;     // so lange auf eine noch nicht berechnete Ansage warten
 
 const $ = (id) => document.getElementById(id);
 const progressFill = document.querySelector('.progress-ring-fill');
@@ -271,6 +274,7 @@ function render() {
     $('startSub').textContent = `Nächster Zug: ${playerName((timer.current + 1) % timer.names.length)}`;
   }
   renderSound();
+  prepareAnnouncements();
 }
 
 function updateSliderLabel() {
@@ -334,6 +338,11 @@ let finishGain = null;   // Lautstärkeregler des Schlusstons, zum Abbrechen bei
 let utterance = null;
 let wakeLock = null;
 let voiceChoice = null;   // auf diesem Gerät gewählte Stimme
+let voiceState = {};      // Zustand der herunterladbaren Stimme: { step, bytes, progress }
+let speechToken = 0;      // steigt mit jeder neuen oder abgebrochenen Ansage
+let clipSource = null;
+const voicesLoaded = new Set();
+const downloading = new Set();
 try { voiceChoice = localStorage.getItem(VOICE_KEY); } catch (e) {}
 try { soundOn = localStorage.getItem(SOUND_KEY) !== 'aus'; } catch (e) {}
 
@@ -423,6 +432,11 @@ function stopFinish() {
 }
 
 function stopSpeech() {
+  speechToken++;
+  if (clipSource) {
+    try { clipSource.stop(); } catch (e) {}
+    clipSource = null;
+  }
   const synth = window.speechSynthesis;
   if (synth && (synth.speaking || synth.pending)) synth.cancel();
 }
@@ -438,23 +452,155 @@ function currentVoice() {
     || voices[0];
 }
 
+// ---------- Auswahl der Stimme ----------
+
+const sentence = (name) => `${name} ist an der Reihe!`;
+const piperId = () => (piper.supported && voiceChoice && voiceChoice.startsWith(PIPER_PREFIX)
+  && piper.find(voiceChoice.slice(PIPER_PREFIX.length)) ? voiceChoice.slice(PIPER_PREFIX.length) : null);
+const megabytes = (bytes) => `${Math.ceil(bytes / 1e6)} MB`;
+
 function renderVoices() {
-  const voices = germanVoices();
+  const device = germanVoices();
+  // Ohne Piper lohnt sich die Auswahl nur bei mehreren Stimmen auf dem Gerät
+  $('voiceBox').hidden = !piper.supported && device.length < 2;
+
+  const own = document.createElement('optgroup');
+  own.label = 'Auf diesem Gerät vorhanden';
   const selected = currentVoice();
-  $('voiceBox').hidden = voices.length < 2; // nur anzeigen, wenn es etwas auszuwählen gibt
-  $('voiceSelect').replaceChildren(...voices.map((voice) =>
-    new Option(voice.name, voice.voiceURI, false, voice === selected)));
+  if (device.length < 2) {
+    own.append(new Option('Stimme des Geräts', DEVICE_VOICE, false, !piperId()));
+  } else {
+    own.append(...device.map((voice) =>
+      new Option(voice.name, voice.voiceURI, false, !piperId() && voice === selected)));
+  }
+  const free = document.createElement('optgroup');
+  free.label = 'Zum Herunterladen';
+  free.append(...piper.VOICES.map((voice) => new Option(
+    voicesLoaded.has(voice.id) ? `${voice.name} – geladen` : `${voice.name} – Download nötig`,
+    PIPER_PREFIX + voice.id, false, piperId() === voice.id)));
+  $('voiceSelect').replaceChildren(own, ...(piper.supported ? [free] : []));
+  $('voiceInfo').hidden = $('voiceCredits').hidden = !piper.supported;
+  renderVoiceState();
+}
+
+function renderVoiceState() {
+  const id = piperId();
+  const name = id && piper.find(id).name;
+  const messages = {
+    missing: `„${name}“ muss vor der ersten Nutzung heruntergeladen werden (ca. ${megabytes(voiceState.bytes)}), am besten im WLAN. Bis dahin spricht die Stimme des Geräts.`,
+    loading: `„${name}“ wird heruntergeladen: ${Math.floor((voiceState.progress || 0) * 100)} %`,
+    loadError: 'Der Download hat nicht geklappt. Bitte prüfe die Verbindung und versuche es noch einmal.',
+    starting: `„${name}“ wird vorbereitet. Das kann beim ersten Mal etwas dauern.`,
+    startError: `„${name}“ lässt sich auf diesem Gerät nicht starten. Es spricht die Stimme des Geräts.`,
+    ready: `„${name}“ ist bereit.`,
+  };
+  const step = id ? voiceState.step : null;
+  $('voiceStatus').textContent = messages[step] || '';
+  $('voiceStatus').hidden = !messages[step];
+  $('voiceDownloadBtn').hidden = !['missing', 'loadError', 'startError'].includes(step);
+  $('voiceDownloadBtn').textContent = step === 'startError' ? 'Noch einmal versuchen' : 'Jetzt herunterladen';
+  $('voiceTestBtn').disabled = Boolean(id) && step !== 'ready';
+}
+
+function setVoiceState(id, state) {
+  if (piperId() !== id) return; // inzwischen wurde eine andere Stimme gewählt
+  voiceState = state;
+  renderVoiceState();
+}
+
+async function refreshLoadedVoices() {
+  if (!piper.supported) return;
+  for (const voice of piper.VOICES) {
+    if (await piper.missingBytes(voice.id) === 0) voicesLoaded.add(voice.id);
+    else voicesLoaded.delete(voice.id);
+  }
+  renderVoices();
+}
+
+/** Bereitet die gewählte Stimme vor, soweit das ohne Download geht. */
+async function useVoice(automatic) {
+  const id = piperId();
+  piper.stop();
+  voiceState = {};
+  renderVoiceState();
+  if (!id) return;
+  try {
+    const bytes = await piper.missingBytes(id);
+    if (bytes > 0) {
+      setVoiceState(id, { step: 'missing', bytes });
+      return;
+    }
+  } catch (e) {
+    setVoiceState(id, { step: 'startError' });
+    return;
+  }
+  if (automatic && !piper.mayAutoStart()) {
+    setVoiceState(id, { step: 'startError' });
+    return;
+  }
+  await startVoice(id);
+}
+
+async function startVoice(id) {
+  if (piperId() !== id) return;
+  setVoiceState(id, { step: 'starting' });
+  try {
+    await piper.start(id);
+    if (piper.isReady(id)) setVoiceState(id, { step: 'ready' });
+  } catch (e) {
+    setVoiceState(id, { step: 'startError' });
+  }
+}
+
+async function downloadVoice() {
+  const id = piperId();
+  if (!id || downloading.has(id)) return;
+  downloading.add(id);
+  setVoiceState(id, { step: 'loading', progress: 0 });
+  try {
+    await piper.download(id, (progress) => setVoiceState(id, { step: 'loading', progress }));
+  } catch (e) {
+    setVoiceState(id, { step: 'loadError' });
+    return;
+  } finally {
+    downloading.delete(id);
+  }
+  await refreshLoadedVoices();
+  await startVoice(id);
+}
+
+function prepareAnnouncements() {
+  if (timer) piper.prepare(timer.names.map((_, i) => sentence(playerName(i))));
 }
 
 function announce(name) {
   if (soundOn) speak(name);
 }
 
-function speak(name) {
+async function speak(name) {
+  stopSpeech();
+  const token = speechToken;
+  const text = sentence(name);
+  const clip = piperId() && audioReady() ? await piper.clip(text, CLIP_WAIT_MS) : null;
+  if (token !== speechToken) return; // inzwischen gestoppt oder neue Ansage
+  if (clip) playClip(clip); else speakWithDevice(text);
+}
+
+function playClip(clip) {
+  try {
+    const buffer = audioCtx.createBuffer(1, clip.samples.length, clip.rate);
+    buffer.copyToChannel(clip.samples, 0);
+    clipSource = audioCtx.createBufferSource();
+    clipSource.buffer = buffer;
+    clipSource.connect(audioCtx.destination);
+    clipSource.start();
+  } catch (e) {}
+}
+
+function speakWithDevice(text) {
   if (!window.speechSynthesis) return;
   try {
-    stopSpeech();
-    utterance = new SpeechSynthesisUtterance(`${name} ist an der Reihe!`);
+    utterance = new SpeechSynthesisUtterance(text);
     utterance.lang = 'de-DE';
     // Etwas höher und schneller klingt fröhlicher
     utterance.pitch = 1.3;
@@ -512,10 +658,16 @@ function initTimer() {
   $('voiceSelect').addEventListener('change', () => {
     voiceChoice = $('voiceSelect').value;
     try { localStorage.setItem(VOICE_KEY, voiceChoice); } catch (e) {}
-    speak(timer ? playerName(0) : 'Spieler 1');
+    speechToken++;
+    useVoice(false);
+  });
+  $('voiceDownloadBtn').addEventListener('click', () => {
+    if (voiceState.step === 'startError') useVoice(false); else downloadVoice();
   });
   $('voiceTestBtn').addEventListener('click', () => speak(timer ? playerName(0) : 'Spieler 1'));
   renderVoices();
+  refreshLoadedVoices().catch(() => {});
+  useVoice(true);
   // Viele Browser laden die Stimmen erst nach und nach
   if (window.speechSynthesis && speechSynthesis.addEventListener) {
     speechSynthesis.addEventListener('voiceschanged', renderVoices);
