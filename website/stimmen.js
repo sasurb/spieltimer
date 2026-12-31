@@ -5,14 +5,15 @@
 
 const piper = (() => {
   // length: Sprechdauer im Verhältnis zum Original, kleiner ist schneller
+  // shortLength: dasselbe für sehr kurze Texte wie einzelne Namen
   // symbols: Anzahl der Lautzeichen, die das Modell kennt
   const VOICES = [
-    { id: 'thorsten', name: 'Thorsten (fröhlich)', bytes: 15732671, rate: 22050, length: 1, symbols: 154 },
-    { id: 'karlsson', name: 'Karlsson', bytes: 13484501, rate: 16000, length: 0.92, symbols: 130 },
-    { id: 'miro', name: 'Miro', bytes: 13627092, rate: 22050, length: 0.92, symbols: 159 },
-    { id: 'kerstin', name: 'Kerstin', bytes: 13512986, rate: 16000, length: 0.92, symbols: 130 },
-    { id: 'ramona', name: 'Ramona', bytes: 13539823, rate: 16000, length: 0.92, symbols: 130 },
-    { id: 'dii', name: 'Dii', bytes: 13413716, rate: 22050, length: 0.92, symbols: 159 },
+    { id: 'thorsten', name: 'Thorsten (fröhlich)', bytes: 15732671, rate: 22050, length: 1, shortLength: 1.35, symbols: 154 },
+    { id: 'karlsson', name: 'Karlsson', bytes: 13484501, rate: 16000, length: 0.92, shortLength: 1.35, symbols: 130 },
+    { id: 'miro', name: 'Miro', bytes: 13627092, rate: 22050, length: 0.92, shortLength: 1.15, symbols: 159 },
+    { id: 'kerstin', name: 'Kerstin', bytes: 13512986, rate: 16000, length: 0.92, shortLength: 1.35, symbols: 130 },
+    { id: 'ramona', name: 'Ramona', bytes: 13539823, rate: 16000, length: 0.92, shortLength: 1.35, symbols: 130 },
+    { id: 'dii', name: 'Dii', bytes: 13413716, rate: 22050, length: 0.92, shortLength: 1.35, symbols: 159 },
   ];
   const MODEL_VERSION = 1;  // Teil der Dateinamen, die scripts/stimmen-holen.sh vergibt
   const CACHE = 'spieltimer-stimmen-1';
@@ -124,7 +125,7 @@ const piper = (() => {
       await new Promise((resolve, reject) => {
         worker.onerror = () => reject(new Error('Worker'));
         worker.onmessage = ({ data }) => (data.type === 'ready' ? resolve() : reject(new Error(data.message)));
-        worker.postMessage({ type: 'init', engine, model, voice: { length: voice.length, symbols: voice.symbols } }, [model]);
+        worker.postMessage({ type: 'init', engine, model, voice }, [model]);
       });
       if (active !== own) return;
       worker.onmessage = ({ data }) => finished(own, data);

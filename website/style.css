@@ -415,3 +415,19 @@ details.note summary { cursor: pointer; }
 details.note p { margin-top: 6px; line-height: 1.4; }
 
 details.note a { color: #c4b5fd; }
+
+.check-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 15px;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.check-row input {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  accent-color: #a78bfa;
+}

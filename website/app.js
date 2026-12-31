@@ -10,6 +10,7 @@ const POLL_MS = 1000;
 const SOUND_KEY = 'spieltimer-ton';
 const VOICE_KEY = 'spieltimer-stimme';
 const END_KEY = 'spieltimer-zugende';
+const PHRASE_KEY = 'spieltimer-ansage-satz';
 const PIPER_PREFIX = 'piper:'; // Kennzeichen der herunterladbaren Stimmen in der Auswahl
 const DEVICE_VOICE = 'geraet';
 const CLIP_WAIT_MS = 3000;     // so lange auf eine noch nicht berechnete Ansage warten
@@ -379,12 +380,14 @@ let utterance = null;
 let wakeLock = null;
 let voiceChoice = null;   // auf diesem Gerät gewählte Stimme
 let endChoice = END_TONES[0].id; // Ton oder Ansage am Zugende auf diesem Gerät
+let fullPhrase = false;   // „… ist an der Reihe“ mitsprechen statt nur den Namen
 let voiceState = {};      // Zustand der herunterladbaren Stimme: { step, bytes, progress }
 let speechToken = 0;      // steigt mit jeder neuen oder abgebrochenen Ansage
 let clipSource = null;
 const voicesLoaded = new Set();
 const downloading = new Set();
 try { voiceChoice = localStorage.getItem(VOICE_KEY); } catch (e) {}
+try { fullPhrase = localStorage.getItem(PHRASE_KEY) === 'ja'; } catch (e) {}
 try { endChoice = localStorage.getItem(END_KEY) || endChoice; } catch (e) {}
 try { soundOn = localStorage.getItem(SOUND_KEY) !== 'aus'; } catch (e) {}
 
@@ -489,7 +492,7 @@ function currentVoice() {
 
 // ---------- Auswahl der Stimme ----------
 
-const sentence = (name) => `${name} ist an der Reihe!`;
+const sentence = (name) => (fullPhrase ? `${name} ist an der Reihe!` : `${name}!`);
 const piperId = () => (piper.supported && voiceChoice && voiceChoice.startsWith(PIPER_PREFIX)
   && piper.find(voiceChoice.slice(PIPER_PREFIX.length)) ? voiceChoice.slice(PIPER_PREFIX.length) : null);
 const megabytes = (bytes) => `${Math.ceil(bytes / 1e6)} MB`;
@@ -724,6 +727,13 @@ function initTimer() {
     if (voiceState.step === 'startError') useVoice(false); else downloadVoice();
   });
   $('voiceTestBtn').addEventListener('click', () => speakText(sentence(timer ? playerName(0) : 'Spieler 1')));
+  $('phraseCheck').checked = fullPhrase;
+  $('phraseCheck').addEventListener('change', () => {
+    fullPhrase = $('phraseCheck').checked;
+    try { localStorage.setItem(PHRASE_KEY, fullPhrase ? 'ja' : 'nein'); } catch (e) {}
+    stopSpeech();
+    prepareAnnouncements();
+  });
   initEndChoice();
   renderVoices();
   refreshLoadedVoices().catch(() => {});
