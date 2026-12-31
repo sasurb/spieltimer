@@ -8,6 +8,9 @@ const SYMBOLS = ["_", "^", "$", " ", "!", "'", "(", ")", ",", "-", ".", ":", ";"
 const PAD = 0;
 const BEGIN = 1;
 const END = 2;
+// Einzelne Namen verschlucken die Modelle leicht. So kurze Texte werden daher
+// langsamer und gleichmäßiger gesprochen.
+const SHORT_TEXT = 12; // Lautzeichen
 
 let engine = null;
 let voice = null;
@@ -37,7 +40,9 @@ async function phonemesOf(text) {
 
 async function say(text) {
   const ids = [BEGIN, PAD];
-  for (const phoneme of await phonemesOf(text)) {
+  const phonemes = await phonemesOf(text);
+  const isShort = phonemes.length <= SHORT_TEXT;
+  for (const phoneme of phonemes) {
     const id = SYMBOLS.indexOf(phoneme);
     if (id > END && id < voice.symbols) ids.push(id, PAD);
   }
@@ -45,7 +50,7 @@ async function say(text) {
   const feeds = {
     input: new ort.Tensor('int64', BigInt64Array.from(ids, BigInt), [1, ids.length]),
     input_lengths: new ort.Tensor('int64', BigInt64Array.of(BigInt(ids.length)), [1]),
-    scales: new ort.Tensor('float32', Float32Array.of(0.667, voice.length, 0.8), [3]),
+    scales: new ort.Tensor('float32', Float32Array.of(0.667, isShort ? voice.shortLength : voice.length, isShort ? 0.3 : 0.8), [3]),
   };
   if (session.inputNames.includes('sid')) feeds.sid = new ort.Tensor('int64', BigInt64Array.of(0n), [1]);
   const output = (await session.run(feeds))[session.outputNames[0]];
