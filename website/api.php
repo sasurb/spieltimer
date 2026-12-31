@@ -102,7 +102,8 @@ function createTimer(mixed $count): array
             'rev' => 1,             // steigt bei jeder Änderung
             'names' => array_fill(0, $count, ''),
             'seconds' => 300,       // Zugzeit für den nächsten Zug
-            'current' => -1,        // -1: noch kein Zug gestartet
+            'current' => -1,        // -1: kein Zug gestartet
+            'next' => null,         // nach einem Reset: wer beim Start an der Reihe ist
             'turn' => 0,            // steigt bei jedem Zug und bei jedem Reset
             'startedAt' => 0,
             'duration' => 300,      // Zugzeit des laufenden Zuges
@@ -182,7 +183,10 @@ switch ($input['action'] ?? null) {
                 $accepted = false;
                 return $timer;
             }
-            $timer['current'] = ($timer['current'] + 1) % count($timer['names']);
+            $timer['current'] = $timer['current'] >= 0
+                ? ($timer['current'] + 1) % count($timer['names'])
+                : ($timer['next'] ?? 0);
+            $timer['next'] = null;
             $timer['turn']++;
             $timer['startedAt'] = $now;
             $timer['duration'] = $timer['seconds'];
@@ -193,8 +197,22 @@ switch ($input['action'] ?? null) {
     case 'reset':
         $timer = withTimer($id, function (array $timer): array {
             if ($timer['current'] >= 0) {
+                // Vorschlag: wer regulär als Nächstes dran wäre
+                $timer['next'] = ($timer['current'] + 1) % count($timer['names']);
                 $timer['current'] = -1;
                 $timer['turn']++;
+            }
+            return $timer;
+        });
+        break;
+
+    case 'select':
+        $index = $input['index'] ?? null;
+        $turn = $input['turn'] ?? null;
+        $timer = withTimer($id, function (array $timer) use ($index, $turn): array {
+            $index = intInRange($index, 0, count($timer['names']) - 1);
+            if ($timer['current'] < 0 && $turn === $timer['turn']) {
+                $timer['next'] = $index;
             }
             return $timer;
         });
