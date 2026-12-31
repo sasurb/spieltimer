@@ -153,7 +153,7 @@ function showMissing() {
   stopTicking();
   stopSpeech();
   timer = null;
-  for (const id of ['setupScreen', 'gameScreen', 'offline']) $(id).hidden = true;
+  for (const id of ['setupScreen', 'selectScreen', 'gameScreen', 'offline']) $(id).hidden = true;
   $('missingScreen').hidden = false;
 }
 
@@ -236,7 +236,6 @@ function turnChanged(firstLoad) {
   if (timer.current < 0) {
     releaseWakeLock();
     fullscreenDeclined = false;
-    leaveFullscreen();
     return;
   }
   const ms = remainingMs();
@@ -259,10 +258,13 @@ function turnChanged(firstLoad) {
 
 function render() {
   if (!timer) return;
-  const idle = timer.current < 0;
+  const running = timer.current >= 0;
+  const selecting = !running && Number.isInteger(timer.next); // nach einem Reset
+  const idle = !running && !selecting;                        // noch gar nicht gestartet
   const showSetup = idle || panelOpen;
   $('setupScreen').hidden = !showSetup;
-  $('gameScreen').hidden = showSetup;
+  $('selectScreen').hidden = showSetup || !selecting;
+  $('gameScreen').hidden = showSetup || !running;
 
   [...$('names').children].forEach((input, i) => {
     if (input !== document.activeElement && !input.dataset.dirty) input.value = timer.names[i];
@@ -273,12 +275,32 @@ function render() {
   $('setupStartLabel').textContent = idle ? 'Start' : 'Zurück zum Timer';
   $('setupStartSub').textContent = idle ? `${playerName(0)} beginnt` : '';
 
-  if (!idle) {
+  if (selecting) renderSelection();
+  if (running) {
     $('playerName').textContent = playerName(timer.current);
     $('startSub').textContent = `Nächster Zug: ${playerName((timer.current + 1) % timer.names.length)}`;
   }
   renderSound();
   prepareAnnouncements();
+}
+
+/** Spielerauswahl nach einem Reset. */
+function renderSelection() {
+  const list = $('playerList');
+  if (list.children.length === 0) {
+    list.append(...timer.names.map((_, i) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.addEventListener('click', () => send({ action: 'select', index: i, turn: timer.turn }));
+      return button;
+    }));
+  }
+  [...list.children].forEach((button, i) => {
+    button.textContent = playerName(i);
+    button.setAttribute('aria-pressed', String(i === timer.next));
+  });
+  $('selectTime').textContent = formatTime(timer.seconds);
+  $('selectStartSub').textContent = `${playerName(timer.next)} beginnt`;
 }
 
 function updateSliderLabel() {
@@ -340,17 +362,10 @@ async function nextTurn() {
 // Safari auf dem iPhone bietet für Webseiten kein Vollbild an; dort fehlt der Knopf
 const fullscreenPossible = Boolean(document.fullscreenEnabled);
 let fullscreenDeclined = false; // in diesem Spiel von Hand beendet: nicht erneut einschalten
-let leavingFullscreen = false;
 
 function enterFullscreen() {
   if (!fullscreenPossible || document.fullscreenElement) return;
   document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(() => {});
-}
-
-function leaveFullscreen() {
-  if (!document.fullscreenElement) return;
-  leavingFullscreen = true;
-  document.exitFullscreen().catch(() => { leavingFullscreen = false; });
 }
 
 function initFullscreen() {
@@ -366,8 +381,7 @@ function initFullscreen() {
   document.addEventListener('fullscreenchange', () => {
     const active = Boolean(document.fullscreenElement);
     $('fullscreenBtn').textContent = active ? 'Vollbild aus' : 'Vollbild';
-    if (!active && !leavingFullscreen) fullscreenDeclined = true;
-    leavingFullscreen = false;
+    if (!active) fullscreenDeclined = true;
   });
 }
 
@@ -693,11 +707,14 @@ function releaseWakeLock() {
 function initTimer() {
   initFullscreen();
   $('setupStartBtn').addEventListener('click', () => {
-    if (timer && timer.current >= 0) { panelOpen = false; render(); } else nextTurn();
+    if (timer && panelOpen) { panelOpen = false; render(); } else nextTurn();
   });
   $('startBtn').addEventListener('click', nextTurn);
   $('resetBtn').addEventListener('click', () => send({ action: 'reset' }));
-  $('panelBtn').addEventListener('click', () => { panelOpen = true; render(); });
+  $('selectStartBtn').addEventListener('click', nextTurn);
+  for (const button of document.querySelectorAll('.btn-panel')) {
+    button.addEventListener('click', () => { panelOpen = true; render(); });
+  }
   for (const button of document.querySelectorAll('.btn-sound')) button.addEventListener('click', toggleSound);
   document.addEventListener('click', unlockAudio, true);
 

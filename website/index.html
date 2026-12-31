@@ -98,6 +98,22 @@
     </button>
   </div>
 
+  <div class="screen" id="selectScreen" hidden>
+    <div class="setup-head">
+      <div class="title">Spieltimer</div>
+      <div class="time-text select-time" id="selectTime"></div>
+      <h2>Wer ist als Nächstes dran?</h2>
+    </div>
+    <div class="setup-body">
+      <div class="player-list" id="playerList"></div>
+    </div>
+    <button type="button" class="btn-reset btn-panel">Einstellungen</button>
+    <button type="button" class="btn-start" id="selectStartBtn">
+      <span>Start</span>
+      <span class="sub" id="selectStartSub"></span>
+    </button>
+  </div>
+
   <div class="screen" id="gameScreen" hidden>
     <div class="middle">
       <div class="title">Spieltimer</div>
@@ -121,12 +137,10 @@
       </div>
 
       <div class="controls">
-        <div class="controls-row">
-          <button type="button" class="btn-reset" id="resetBtn">Reset</button>
+        <button type="button" class="btn-reset btn-reset-big" id="resetBtn">Reset</button>
+        <div class="controls-row controls-small">
+          <button type="button" class="btn-reset btn-panel" id="panelBtn">Einstellungen</button>
           <button type="button" class="btn-reset btn-sound"></button>
-        </div>
-        <div class="controls-row">
-          <button type="button" class="btn-reset" id="panelBtn">Einstellungen</button>
           <button type="button" class="btn-reset" id="fullscreenBtn">Vollbild</button>
         </div>
       </div>

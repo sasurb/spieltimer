@@ -295,7 +295,7 @@ input[type="range"]::-moz-range-thumb {
 .names input::placeholder { color: rgba(255, 255, 255, 0.5); }
 .names input:focus { outline: 2px solid #a78bfa; }
 
-#createBtn, #setupStartBtn { flex: 0 0 auto; min-height: 84px; font-size: 26px; }
+#createBtn, #setupStartBtn, #selectStartBtn { flex: 0 0 auto; min-height: 84px; font-size: 26px; }
 
 /* Spielansicht */
 .player-name {
@@ -430,4 +430,37 @@ details.note a { color: #c4b5fd; }
   width: 24px;
   height: 24px;
   accent-color: #a78bfa;
+}
+
+.btn-reset-big { min-height: 60px; font-size: 19px; }
+
+.controls-small .btn-reset { padding: 12px 4px; font-size: 11px; letter-spacing: 0.5px; }
+
+.select-time { margin: 10px 0; }
+
+#selectScreen h2 { font-size: 20px; font-weight: 600; }
+
+.player-list { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+
+.player-list button {
+  min-height: 58px;
+  padding: 8px 10px;
+  border: 2px solid rgba(255, 255, 255, 0.15);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.06);
+  color: #fff;
+  font-family: inherit;
+  font-size: 18px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.player-list button[aria-pressed="true"] { border-color: #a78bfa; background: rgba(167, 139, 250, 0.35); }
+
+@media (orientation: landscape) and (max-height: 500px) {
+  #selectScreen { max-width: none; gap: 8px; }
+  #selectScreen .title, #selectScreen .select-time { display: none; }
+  #selectScreen .player-list { grid-template-columns: repeat(5, 1fr); }
+  #selectStartBtn { min-height: 64px; }
 }
