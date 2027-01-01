@@ -43,7 +43,7 @@ jobs:
           php -l website/api.php
           ./scripts/stimmen-holen.sh
           # Versionsangabe, damit Browser nach einem Update keine alten Dateien verwenden
-          sed -i -E "s/(style\.css|qrcode\.js|stimmen\.js|schlusstoene\.js|app\.js)\"/\1?v=${GITHUB_SHA::7}\"/" website/index.html
+          sed -i -E "s/(style\.css|qrcode\.js|stimmen\.js|klaenge\.js|app\.js)\"/\1?v=${GITHUB_SHA::7}\"/" website/index.html
           echo "$GITHUB_SHA" > website/version.txt
           echo spieltimer > website/.spieltimer-website
       - name: Hochladen
@@ -74,7 +74,7 @@ jobs:
           for n in 1 2 3; do
             if [ "$(curl -fsS --max-time 20 "$URL/version.txt")" = "$GITHUB_SHA" ]; then
               curl -fsS --max-time 20 "$URL/" > /dev/null
-              for datei in website/stimmen/*.bin website/stimme/*; do
+              for datei in website/stimmen/*.bin website/stimme/* website/klaenge/*; do
                 pfad=${datei#website/}
                 groesse=$(curl -fsSI --max-time 20 "$URL/$pfad" | tr -d '\r' | awk 'tolower($1) == "content-length:" { print $2 }')
                 echo "$pfad: ${groesse:-ohne Größenangabe}"

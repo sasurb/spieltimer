@@ -5,11 +5,11 @@ const MIN_PLAYERS = 2;
 const MAX_PLAYERS = 10;
 const WARNING_SECONDS = 30;
 const COUNTDOWN_SECONDS = 10;
-const COUNTDOWN_TONES = [523, 587, 659, 698, 784, 880, 988, 1047, 1175, 1319]; // C-Dur aufwärts, 10 bis 1
 const POLL_MS = 1000;
 const SOUND_KEY = 'spieltimer-ton';
 const VOICE_KEY = 'spieltimer-stimme';
 const END_KEY = 'spieltimer-zugende';
+const COUNTDOWN_KEY = 'spieltimer-countdown';
 const PHRASE_KEY = 'spieltimer-ansage-satz';
 const PIPER_PREFIX = 'piper:'; // Kennzeichen der herunterladbaren Stimmen in der Auswahl
 const DEVICE_VOICE = 'geraet';
@@ -327,10 +327,10 @@ function tick() {
   } else if (!audible) {
     // Töne kommen nur von dem Gerät, das den Zug gestartet hat
   } else if (second <= COUNTDOWN_SECONDS) {
-    playTone(COUNTDOWN_TONES[COUNTDOWN_SECONDS - second], 0, 0.18);
+    playNote(COUNTDOWN_SECONDS - second);
   } else if (second <= WARNING_SECONDS && lastSecond > WARNING_SECONDS) {
-    playTone(660, 0, 0.25);
-    playTone(660, 0.35, 0.25);
+    playNote(2);
+    playNote(2, 0.35);
   }
   lastSecond = second;
 }
@@ -394,6 +394,7 @@ let utterance = null;
 let wakeLock = null;
 let voiceChoice = null;   // auf diesem Gerät gewählte Stimme
 let endChoice = END_TONES[0].id; // Ton oder Ansage am Zugende auf diesem Gerät
+let countdownChoice = COUNTDOWN_SOUNDS[0].id;
 let fullPhrase = false;   // „… ist an der Reihe“ mitsprechen statt nur den Namen
 let voiceState = {};      // Zustand der herunterladbaren Stimme: { step, bytes, progress }
 let speechToken = 0;      // steigt mit jeder neuen oder abgebrochenen Ansage
@@ -402,7 +403,15 @@ const voicesLoaded = new Set();
 const downloading = new Set();
 try { voiceChoice = localStorage.getItem(VOICE_KEY); } catch (e) {}
 try { fullPhrase = localStorage.getItem(PHRASE_KEY) === 'ja'; } catch (e) {}
-try { endChoice = localStorage.getItem(END_KEY) || endChoice; } catch (e) {}
+try {
+  // Eine gespeicherte Wahl, die es nicht mehr gibt, fällt auf den Standard zurück
+  const stored = (key, options, fallback) => {
+    const id = localStorage.getItem(key);
+    return options.some((option) => option.id === id) ? id : fallback;
+  };
+  endChoice = stored(END_KEY, [...END_TONES, ...END_SENTENCES], endChoice);
+  countdownChoice = stored(COUNTDOWN_KEY, COUNTDOWN_SOUNDS, countdownChoice);
+} catch (e) {}
 try { soundOn = localStorage.getItem(SOUND_KEY) !== 'aus'; } catch (e) {}
 
 const audioReady = () => audioCtx !== null && audioCtx.state === 'running';
@@ -426,7 +435,7 @@ function unlockAudio() {
 function renderSound() {
   const label = soundOn ? 'Ton ist an' : 'Ton ist aus';
   for (const button of document.querySelectorAll('.btn-sound')) button.textContent = label;
-  $('endTestBtn').disabled = !soundOn;
+  $('endTestBtn').disabled = $('countdownTestBtn').disabled = !soundOn;
 }
 
 function toggleSound() {
@@ -441,22 +450,34 @@ function toggleSound() {
   renderSound();
 }
 
-function playTone(frequency, delay, duration) {
+/** Ton des Countdowns, 0 (tief) bis 9 (hoch). */
+function playNote(index, delay = 0, output = audioCtx && audioCtx.destination) {
   if (!soundOn || !audioReady()) return;
   try {
-    const osc = audioCtx.createOscillator();
-    const gain = audioCtx.createGain();
-    osc.connect(gain);
-    gain.connect(audioCtx.destination);
-    osc.frequency.value = frequency;
-    osc.type = 'sine';
-    const t = audioCtx.currentTime + delay;
-    gain.gain.setValueAtTime(0, t);
-    gain.gain.linearRampToValueAtTime(0.3, t + 0.01);
-    gain.gain.linearRampToValueAtTime(0, t + duration);
-    osc.start(t);
-    osc.stop(t + duration);
+    if (!klaenge.playNote(audioCtx, output, countdownChoice, index, delay)) beep(523 * 2 ** (index / 7), delay, 0.18);
   } catch (e) {}
+}
+
+// Nur falls ein Klang nicht geladen werden konnte
+function beep(frequency, delay, duration) {
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  osc.connect(gain);
+  gain.connect(audioCtx.destination);
+  osc.frequency.value = frequency;
+  const t = audioCtx.currentTime + delay;
+  gain.gain.setValueAtTime(0, t);
+  gain.gain.linearRampToValueAtTime(0.4, t + 0.01);
+  gain.gain.linearRampToValueAtTime(0, t + duration);
+  osc.start(t);
+  osc.stop(t + duration);
+}
+
+// Auch der Ersatz für eine fehlende Ansage muss bereitliegen
+const endTone = () => (END_TONES.find((tone) => tone.id === endChoice) || END_TONES[0]).id;
+
+function prepareSounds() {
+  return Promise.all([klaenge.load(endTone()), klaenge.load(countdownChoice)]);
 }
 
 const endSentence = () => END_SENTENCES.find((sentence) => sentence.id === endChoice);
@@ -465,17 +486,31 @@ const endSentence = () => END_SENTENCES.find((sentence) => sentence.id === endCh
 async function playFinish(player) {
   stopFinish();
   const chosen = endSentence();
-  // Ohne jede Stimme ertönt wenigstens der Zweiklang
+  // Ohne jede Stimme ertönt wenigstens ein Ton
   if (!chosen || !await speakText(chosen.text(player))) playEndTone();
 }
 
 function playEndTone() {
   if (!audioReady()) return;
   try {
-    finishGain = audioCtx.createGain();
-    finishGain.connect(audioCtx.destination);
-    scheduleTone(audioCtx, finishGain, END_TONES.find((tone) => tone.id === endChoice) || END_TONES[0]);
+    openFinishOutput();
+    if (!klaenge.play(audioCtx, finishGain, endTone())) beep(1047, 0, 1.5);
   } catch (e) {}
+}
+
+function openFinishOutput() {
+  stopFinish();
+  finishGain = audioCtx.createGain();
+  finishGain.connect(audioCtx.destination);
+}
+
+/** Hörprobe: die Tonfolge des Countdowns im Schnelldurchlauf. */
+async function testCountdown() {
+  await prepareSounds();
+  if (!soundOn || !audioReady()) return;
+  stopSpeech();
+  openFinishOutput();
+  for (let i = 0; i < COUNTDOWN_SECONDS; i++) playNote(i, i * 0.3, finishGain);
 }
 
 function stopFinish() {
@@ -621,7 +656,7 @@ async function downloadVoice() {
   await startVoice(id);
 }
 
-function initEndChoice() {
+function initSoundChoice() {
   const group = (label, entries) => {
     const element = document.createElement('optgroup');
     element.label = label;
@@ -636,11 +671,25 @@ function initEndChoice() {
     stopFinish();
     prepareAnnouncements();
   });
-  $('endTestBtn').addEventListener('click', () => playFinish(timer ? playerName(0) : 'Spieler 1'));
+  $('endTestBtn').addEventListener('click', async () => {
+    await prepareSounds();
+    if (soundOn) playFinish(timer ? playerName(0) : 'Spieler 1');
+  });
+
+  $('countdownSelect').replaceChildren(...COUNTDOWN_SOUNDS.map(({ id, name }) =>
+    new Option(name, id, false, id === countdownChoice)));
+  $('countdownSelect').addEventListener('change', () => {
+    countdownChoice = $('countdownSelect').value;
+    try { localStorage.setItem(COUNTDOWN_KEY, countdownChoice); } catch (e) {}
+    stopFinish();
+    prepareSounds();
+  });
+  $('countdownTestBtn').addEventListener('click', testCountdown);
 }
 
 function prepareAnnouncements() {
   if (!timer) return;
+  prepareSounds();
   const players = timer.names.map((_, i) => playerName(i));
   const ending = endSentence();
   piper.prepare([...new Set([...players.map(sentence), ...(ending ? players.map(ending.text) : [])])]);
@@ -751,7 +800,7 @@ function initTimer() {
     stopSpeech();
     prepareAnnouncements();
   });
-  initEndChoice();
+  initSoundChoice();
   renderVoices();
   refreshLoadedVoices().catch(() => {});
   useVoice(true);
