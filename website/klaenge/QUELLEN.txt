@@ -1,0 +1,24 @@
+Klänge des Spieltimers
+======================
+
+Alle Klänge sind echte Aufnahmen aus zwei Sammlungen von Versilian Studios.
+Beide stehen unter CC0 1.0 (gemeinfrei, Nutzung und Weitergabe ohne Auflagen):
+https://creativecommons.org/publicdomain/zero/1.0/deed.de
+
+VCSL     Versilian Community Sample Library, https://github.com/sgossner/VCSL
+VSCO 2   VSCO 2 Community Edition, https://github.com/sgossner/VSCO-2-CE
+
+gong.mp3            VCSL: Gong 1
+glocke.mp3          VCSL: Tubular Bells 1 (Röhrenglocke)
+fanfare.mp3         VSCO 2: Trumpet
+trillerpfeife.mp3   VCSL: Ball Whistle
+zugpfeife.mp3       VCSL: Train Whistle, Toy
+handglocke.mp3      VCSL: Hand Bells, Nepalese
+triangel.mp3        VCSL: Triangle 6, Roll
+kuhglocke.mp3       VCSL: Cowbell 2
+vibraphon.mp3       VCSL: Vibraphone, Hard Mallets
+xylophon.mp3        VCSL: Xylophone, Medium Mallets
+
+Bearbeitung: gekürzt, in der Lautstärke angeglichen und zu Tonfolgen
+zusammengesetzt. Einzelne Töne des Countdowns wurden in der Tonhöhe angepasst.
+vibraphon.mp3 und xylophon.mp3 enthalten je zehn Töne im Abstand von 1,5 s.
